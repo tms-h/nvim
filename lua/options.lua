@@ -1,7 +1,8 @@
 local o = vim.o
+local tools = require "tools"
 
 -- Tools first: a GUI launch does not inherit the login shell's PATH.
-require("tools").setup_path()
+tools.setup_path()
 
 -- Editing
 o.expandtab = true
@@ -23,8 +24,8 @@ o.clipboard = "unnamedplus"
 if
   vim.g.clipboard == nil
   and (vim.env.WAYLAND_DISPLAY or "") ~= ""
-  and vim.fn.executable "wl-copy" == 1
-  and vim.fn.executable "wl-paste" == 1
+  and tools.find "wl-copy"
+  and tools.find "wl-paste"
 then
   local function text_paste(...)
     local cmd = { "wl-paste", "--no-newline", "--type", "text", ... }

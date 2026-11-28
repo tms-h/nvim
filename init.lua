@@ -6,8 +6,8 @@
 --   gui         Neovide: font, motion, floats, padding
 --   theme       every colour, built from the desktop palette (surface); :Look
 --   plugins     the few plugins and their setup; loads explorer, statusline,
---               tabs (the tab bar), snippets and finder (mini.pick waits for
---               first use)
+--               tabs (the tab bar), snippets, hunks (change keys; mini.diff's
+--               Mercurial source) and finder (mini.pick waits for first use)
 --   keys        every global key (Alt on Linux/Windows, Cmd on macOS; util)
 --   panes       what the pane keys do: focus, swap, zoom, flip, resize, close
 --   words       double-click marks the word's other occurrences
@@ -23,8 +23,8 @@
 --               Alt+. applies the fix a CR-soon shows
 --   iron        Space i: mini-iron's fe (Iron code review): todo, review, CR
 --
--- Loaded on first use: hunks (change keys), run (F5, lazygit), ocaml
--- (ocp-indent, ocamlformat, dune; from after/ftplugin).
+-- Loaded on first use: run (F5, lazygit), ocaml (ocp-indent, ocamlformat,
+-- dune; from after/ftplugin).
 
 -- Lua modules load from a byte-code cache (stdpath("cache")/luac), checked
 -- against each file's size and time: the same code, ~20 ms sooner on every
