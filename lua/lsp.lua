@@ -213,7 +213,10 @@ local function rpc_format(buf, ocamlformat, file, conf)
   -- false", and reads no global ~/.config/ocamlformat: the command does both.
   local dir = vim.fs.dirname(file)
   local global = (vim.env.XDG_CONFIG_HOME or vim.fn.expand "~/.config") .. "/ocamlformat"
-  if vim.uv.fs_stat(global) or vim.fs.find({ ".ocamlformat-ignore", ".ocamlformat-enable" }, { path = dir, upward = true })[1] then
+  if
+    vim.uv.fs_stat(global)
+    or vim.fs.find({ ".ocamlformat-ignore", ".ocamlformat-enable" }, { path = dir, upward = true })[1]
+  then
     return nil
   end
   local server = ocamlformat_server(ocamlformat)
