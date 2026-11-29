@@ -1213,6 +1213,34 @@ check("OCaml: :w re-indents (Jane Street) where .ocamlformat says disable", func
   expect(vim.fn.getline(1) == "let prices = List.map (fun item ->", "line 1 reflowed: " .. vim.fn.getline(1))
 end)
 
+-- Without ocp-indent the bundled indenter re-indents a line when `let` is
+-- typed at its start, the wrong way; each OCaml file drops that trigger,
+-- also when another file is opened straight after it (a session restore).
+check("OCaml without ocp-indent: typing let never re-indents, in every file opened together", function()
+  local tools = require "tools"
+  local find = tools.find
+  tools.find = function(name)
+    return name ~= "ocp-indent" and find(name) or nil
+  end
+  local ok, err = pcall(function()
+    make_files { ["noocp/one.ml"] = { "let x = 1" }, ["noocp/two.ml"] = { "let y = 2" } }
+    vim.cmd "silent! edit! noocp/one.ml"
+    local one = api.nvim_get_current_buf()
+    vim.cmd "silent! edit! noocp/two.ml"
+    local two = api.nvim_get_current_buf()
+    wait(200)
+    for _, b in ipairs { one, two } do
+      local keys = "," .. vim.bo[b].indentkeys .. ","
+      local file = vim.fs.basename(api.nvim_buf_get_name(b))
+      expect(not keys:find(",0=let,", 1, true), file .. " still re-indents on let: " .. vim.bo[b].indentkeys)
+    end
+  end)
+  tools.find = find
+  if not ok then
+    error(err, 0)
+  end
+end)
+
 check("OCaml: the ruler sits where ocamlformat wraps, and only in OCaml files", function()
   for dir, conf in pairs { wide = { "profile = default", "margin = 110" }, plain = { "profile = default" } } do
     vim.fn.mkdir(proj .. "/" .. dir, "p")

@@ -7,6 +7,7 @@
 local M = {}
 
 local api = vim.api
+local tools = require "tools"
 
 local function tracked(buf)
   if MiniDiff.get_buf_data(buf) then
@@ -69,7 +70,7 @@ function M.hg_source()
       return false
     end
     local path = vim.uv.fs_realpath(api.nvim_buf_get_name(buf_id)) or ""
-    if path == "" or vim.fn.executable "hg" == 0 then
+    if path == "" or not tools.find "hg" then
       return false
     end
     local dir = vim.fn.fnamemodify(path, ":h")

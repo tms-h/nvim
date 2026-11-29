@@ -347,7 +347,7 @@ function M.pick_folder()
   local recent = #items
   -- Then folders inside this one, then folders under home, each shallow
   -- first, then A-Z.
-  if vim.fn.executable "fd" == 1 then
+  if require("tools").find "fd" then
     for _, where in ipairs { { vim.fn.getcwd(), "3" }, { home, "4" } } do
       local cmd = { "fd", "--type", "d", "--max-depth", where[2], "--absolute-path" }
       for _, skip in ipairs { "node_modules", "_build", "_opam", "target", ".git" } do

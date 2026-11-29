@@ -57,8 +57,11 @@ local function use_ocp_indent(buf)
   if tools.find "ocp-indent" then
     vim.bo[buf].indentexpr = "v:lua.require'ocaml'.indent(v:lnum)"
   else
-    -- The bundled indenter moves top-level `let` the wrong way.
-    vim.opt_local.indentkeys:remove "0=let"
+    -- The bundled indenter moves top-level `let` the wrong way. In `buf`,
+    -- which by the scheduled second call may no longer be the current one.
+    api.nvim_buf_call(buf, function()
+      vim.opt_local.indentkeys:remove "0=let"
+    end)
   end
 end
 

@@ -11,15 +11,10 @@ local M = {}
 local api = vim.api
 local tools = require "tools"
 
--- Started only when the program is installed, so a machine without one is
--- silent about it.
-local SERVERS = {
-  ocamllsp = "ocamllsp",
-  rust_analyzer = "rust-analyzer",
-  pyright = "pyright-langserver",
-  ruff = "ruff",
-  lua_ls = "lua-language-server",
-}
+-- The servers configured in lsp/. Each starts only when its program (its
+-- cmd's first word there) is installed, so a machine without one is silent
+-- about it.
+local SERVERS = { "ocamllsp", "rust_analyzer", "pyright", "ruff", "lua_ls" }
 
 -- ocamllsp's plain hover on a record or variant value shows only the type's
 -- name; its extended hover prints the whole definition.
@@ -99,6 +94,16 @@ end
 -- after 10 idle minutes.
 local rpc = { answers = {} }
 
+---Stop a loaded formatter (`rpc` or `prettier` below), if one runs; the
+---next save starts a fresh one.
+local function stop(server)
+  local proc = server.proc
+  server.proc = nil
+  if proc then
+    pcall(proc.kill, proc, 15)
+  end
+end
+
 ---A canonical s-expression: strings are atoms, tables are lists.
 local function csexp(x)
   if type(x) == "table" then
@@ -140,11 +145,7 @@ end
 local function rpc_rest()
   rpc.idle = rpc.idle or vim.uv.new_timer()
   rpc.idle:start(600000, 0, function()
-    local idle = rpc.proc
-    rpc.proc = nil
-    if idle then
-      pcall(idle.kill, idle, 15)
-    end
+    stop(rpc)
   end)
 end
 
@@ -155,12 +156,9 @@ local function ocamlformat_server(ocamlformat)
   if rpc.proc and rpc.exe == exe then
     return rpc.proc
   end
-  if rpc.proc then
-    -- Another opam switch's ocamlformat now (the project changed).
-    pcall(rpc.proc.kill, rpc.proc, 15)
-    rpc.proc = nil
-  end
-  if not (exe and vim.fn.executable(exe) == 1) then
+  -- None runs, or it is another opam switch's (the project changed).
+  stop(rpc)
+  if not (exe and tools.find(exe)) then
     return nil
   end
   local pending = ""
@@ -201,8 +199,7 @@ local function rpc_answer(server)
     return #rpc.answers > 0 or rpc.proc ~= server
   end, nil, true)
   if #rpc.answers == 0 then
-    pcall(server.kill, server, 15)
-    rpc.proc = nil
+    stop(rpc)
     return nil
   end
   return table.remove(rpc.answers, 1)
@@ -216,7 +213,10 @@ local function rpc_format(buf, ocamlformat, file, conf)
   -- false", and reads no global ~/.config/ocamlformat: the command does both.
   local dir = vim.fs.dirname(file)
   local global = (vim.env.XDG_CONFIG_HOME or vim.fn.expand "~/.config") .. "/ocamlformat"
-  if vim.uv.fs_stat(global) or vim.fs.find({ ".ocamlformat-ignore", ".ocamlformat-enable" }, { path = dir, upward = true })[1] then
+  if
+    vim.uv.fs_stat(global)
+    or vim.fs.find({ ".ocamlformat-ignore", ".ocamlformat-enable" }, { path = dir, upward = true })[1]
+  then
     return nil
   end
   local server = ocamlformat_server(ocamlformat)
@@ -226,8 +226,7 @@ local function rpc_format(buf, ocamlformat, file, conf)
   if not rpc.agreed then
     local version = rpc_answer(server)
     if not (version and version[1] == "Version" and version[2] == "v2") then
-      pcall(server.kill, server, 15)
-      rpc.proc = nil
+      stop(rpc)
       return nil
     end
     rpc.agreed = true
@@ -371,8 +370,7 @@ local function format_markdown(buf)
     else
       -- Stuck for 5 s, as long as the command was allowed: the file stays
       -- as typed, and the next save starts a fresh one.
-      pcall(server.kill, server, 15)
-      prettier.proc = nil
+      stop(prettier)
       return
     end
   end
@@ -741,8 +739,9 @@ end
 
 function M.setup()
   codelens_current_text_only()
-  for name, cmd in pairs(SERVERS) do
-    if tools.find(cmd) then
+  for _, name in ipairs(SERVERS) do
+    local cmd = (vim.lsp.config[name] or {}).cmd
+    if type(cmd) == "table" and tools.find(cmd[1]) then
       vim.lsp.enable(name)
     end
   end
