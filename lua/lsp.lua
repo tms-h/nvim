@@ -160,7 +160,7 @@ local function ocamlformat_server(ocamlformat)
     pcall(rpc.proc.kill, rpc.proc, 15)
     rpc.proc = nil
   end
-  if not (exe and vim.fn.executable(exe) == 1) then
+  if not (exe and tools.find(exe)) then
     return nil
   end
   local pending = ""
