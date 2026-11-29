@@ -11,15 +11,10 @@ local M = {}
 local api = vim.api
 local tools = require "tools"
 
--- Started only when the program is installed, so a machine without one is
--- silent about it.
-local SERVERS = {
-  ocamllsp = "ocamllsp",
-  rust_analyzer = "rust-analyzer",
-  pyright = "pyright-langserver",
-  ruff = "ruff",
-  lua_ls = "lua-language-server",
-}
+-- The servers configured in lsp/. Each starts only when its program (its
+-- cmd's first word there) is installed, so a machine without one is silent
+-- about it.
+local SERVERS = { "ocamllsp", "rust_analyzer", "pyright", "ruff", "lua_ls" }
 
 -- ocamllsp's plain hover on a record or variant value shows only the type's
 -- name; its extended hover prints the whole definition.
@@ -741,8 +736,9 @@ end
 
 function M.setup()
   codelens_current_text_only()
-  for name, cmd in pairs(SERVERS) do
-    if tools.find(cmd) then
+  for _, name in ipairs(SERVERS) do
+    local cmd = (vim.lsp.config[name] or {}).cmd
+    if type(cmd) == "table" and tools.find(cmd[1]) then
       vim.lsp.enable(name)
     end
   end
