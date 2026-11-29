@@ -99,6 +99,16 @@ end
 -- after 10 idle minutes.
 local rpc = { answers = {} }
 
+---Stop a loaded formatter (`rpc` or `prettier` below), if one runs; the
+---next save starts a fresh one.
+local function stop(server)
+  local proc = server.proc
+  server.proc = nil
+  if proc then
+    pcall(proc.kill, proc, 15)
+  end
+end
+
 ---A canonical s-expression: strings are atoms, tables are lists.
 local function csexp(x)
   if type(x) == "table" then
@@ -140,11 +150,7 @@ end
 local function rpc_rest()
   rpc.idle = rpc.idle or vim.uv.new_timer()
   rpc.idle:start(600000, 0, function()
-    local idle = rpc.proc
-    rpc.proc = nil
-    if idle then
-      pcall(idle.kill, idle, 15)
-    end
+    stop(rpc)
   end)
 end
 
@@ -155,11 +161,8 @@ local function ocamlformat_server(ocamlformat)
   if rpc.proc and rpc.exe == exe then
     return rpc.proc
   end
-  if rpc.proc then
-    -- Another opam switch's ocamlformat now (the project changed).
-    pcall(rpc.proc.kill, rpc.proc, 15)
-    rpc.proc = nil
-  end
+  -- None runs, or it is another opam switch's (the project changed).
+  stop(rpc)
   if not (exe and tools.find(exe)) then
     return nil
   end
@@ -201,8 +204,7 @@ local function rpc_answer(server)
     return #rpc.answers > 0 or rpc.proc ~= server
   end, nil, true)
   if #rpc.answers == 0 then
-    pcall(server.kill, server, 15)
-    rpc.proc = nil
+    stop(rpc)
     return nil
   end
   return table.remove(rpc.answers, 1)
@@ -226,8 +228,7 @@ local function rpc_format(buf, ocamlformat, file, conf)
   if not rpc.agreed then
     local version = rpc_answer(server)
     if not (version and version[1] == "Version" and version[2] == "v2") then
-      pcall(server.kill, server, 15)
-      rpc.proc = nil
+      stop(rpc)
       return nil
     end
     rpc.agreed = true
@@ -371,8 +372,7 @@ local function format_markdown(buf)
     else
       -- Stuck for 5 s, as long as the command was allowed: the file stays
       -- as typed, and the next save starts a fresh one.
-      pcall(server.kill, server, 15)
-      prettier.proc = nil
+      stop(prettier)
       return
     end
   end
