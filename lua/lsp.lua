@@ -669,6 +669,24 @@ local function restart_after_first_build(root, buf)
   end)
 end
 
+-- ocamllsp checks a file when it is opened, edited or saved. A `dune -w` run
+-- also tells it when each build ends (Dune RPC), but a plain `dune build`
+-- doesn't. So after adding a module (lib/risk.ml) and running Space o b, a
+-- file using it kept "The module Risk is an alias for module Janus__Risk,
+-- which is missing" until an edit or :w (2026-11-30). A didSave without
+-- writing makes it check again against the fresh build; ocaml.lua sends it
+-- when a plain dune run in its pane ends. Only buffers under `root`, the
+-- project that was built. tests/lsp-new-module.sh
+function M.recheck_ocaml(root)
+  for _, client in ipairs(vim.lsp.get_clients { name = "ocamllsp" }) do
+    for buf in pairs(client.attached_buffers) do
+      if api.nvim_buf_is_loaded(buf) and vim.fs.relpath(root, api.nvim_buf_get_name(buf)) then
+        client:notify("textDocument/didSave", { textDocument = { uri = vim.uri_from_bufnr(buf) } })
+      end
+    end
+  end
+end
+
 -- One error, three causes: every redraw raised `Decoration provider "win"
 -- (ns=nvim.lsp.codelens): ... pos.lua:145: Index out of bounds` whenever a
 -- lens's range ended past the buffer's last line, because the code lens

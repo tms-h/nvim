@@ -173,9 +173,10 @@ function M.dune(buf, args)
   M.watch = watching and "building" or nil
   vim.cmd.redrawstatus()
   local tail = "" -- the end of the last output: a message can span two
+  local top = root(buf)
   vim.fn.jobstart(vim.list_extend({ dune }, args), {
     term = true,
-    cwd = root(buf),
+    cwd = top,
     on_stdout = watching and function(_, data)
       if term ~= dune_buf then
         return
@@ -195,6 +196,10 @@ function M.dune(buf, args)
       if term == dune_buf and M.watch then
         M.watch = nil
         vim.cmd.redrawstatus()
+      end
+      -- A plain build or test finished: open files check against its output.
+      if not watching then
+        require("lsp").recheck_ocaml(top)
       end
     end,
   })
