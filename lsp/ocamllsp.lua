@@ -1,5 +1,10 @@
 return {
-  cmd = { "ocamllsp" },
+  -- setpriv has the kernel SIGTERM ocamllsp when its Neovim dies. A Neovim
+  -- killed by a signal (closed terminal, the nightly's tmux kill-server)
+  -- never sends exit, and ocamllsp can hang on stdin EOF with its dune
+  -- ocaml-merlin open: 14 such pairs, up to 3 days old, held ~1.2 GB on
+  -- 2026-11-30. Linux only; elsewhere plain ocamllsp.
+  cmd = vim.fn.executable "setpriv" == 1 and { "setpriv", "--pdeathsig", "TERM", "--", "ocamllsp" } or { "ocamllsp" },
   filetypes = { "ocaml", "ocaml_interface", "ocamllex", "menhir", "dune" },
   -- Code lens: each top-level let's inferred type above it (off by default).
   settings = { codelens = { enable = true } },
