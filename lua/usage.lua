@@ -14,11 +14,9 @@ local config_dir = vim.fn.stdpath "config"
 local config_real = vim.uv.fs_realpath(config_dir) or config_dir
 
 local counts = {}
-local dirty = false
 
 local function bump(key)
   counts[key] = (counts[key] or 0) + 1
-  dirty = true
 end
 
 local function append(path, line)
@@ -31,7 +29,7 @@ local function append(path, line)
 end
 
 local function flush()
-  if not dirty then
+  if next(counts) == nil then
     return
   end
   append(
@@ -43,7 +41,7 @@ local function flush()
       counts = counts,
     }
   )
-  counts, dirty = {}, false
+  counts = {}
 end
 
 -- Only mappings defined by this config are counted; plugins' internal
