@@ -6,7 +6,8 @@
 --                    TODO words (mini.hipatterns), git signs (mini.diff),
 --                    icons, bracket pairs, smooth scrolling (mini.animate)
 --   nvim-tree.lua    the file tree
---   nvim-treesitter  installs the OCaml, Python, Rust... parsers
+--   nvim-treesitter  installs the OCaml, Python, Rust... parsers, and indents
+--                    every language but OCaml (ocp-indent does that)
 --   orgmode          README.org files (loaded on the first .org file)
 --   mason.nvim       installs language servers (loaded by :Mason)
 --   vim-wakatime     time tracking, when ~/.wakatime.cfg exists
