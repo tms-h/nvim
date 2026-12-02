@@ -16,20 +16,125 @@ local tools = require "tools"
 -- about it.
 local SERVERS = { "ocamllsp", "rust_analyzer", "pyright", "ruff", "lua_ls" }
 
+-- Look up a top-level [val <name>] and its preceding (** ... *) doc comment in
+-- a sibling .mli (live buffer if loaded, else disk). Pure extraction is exposed
+-- on M._mli_doc for headless tests.
+local function mli_doc_from_lines(lines, name)
+  local pat = "^val%s+" .. vim.pesc(name) .. "%f[^%w_']"
+  local idx
+  for i, line in ipairs(lines) do
+    if line:match(pat) then
+      idx = i
+      break
+    end
+  end
+  if not idx then
+    return nil
+  end
+  local sig = { lines[idx] }
+  for j = idx + 1, #lines do
+    if lines[j]:match "^%s+%S" then
+      sig[#sig + 1] = lines[j]
+    else
+      break
+    end
+  end
+  local doc = {}
+  if idx > 1 and lines[idx - 1]:match "%*%)%s*$" then
+    local start
+    for j = idx - 1, 1, -1 do
+      if lines[j]:match "^%(%*%*" then
+        start = j
+        break
+      elseif lines[j]:match "^%S" and not lines[j]:match "^%s" then
+        break
+      end
+    end
+    if start then
+      for j = start, idx - 1 do
+        local s = lines[j]:gsub("^%(%*%*%s*", ""):gsub("%s*%*%)%s*$", ""):gsub("^%s+", "")
+        if s ~= "" then
+          doc[#doc + 1] = s
+        end
+      end
+    end
+  end
+  return sig, doc
+end
+
+M._mli_doc = mli_doc_from_lines
+
+local function sibling_mli_lines(buf)
+  local path = api.nvim_buf_get_name(buf)
+  if path:sub(-3) ~= ".ml" then
+    return nil
+  end
+  -- Skip qualified calls like Disk.create (ocamllsp already shows Disk.mli).
+  local line = api.nvim_get_current_line()
+  local col = api.nvim_win_get_cursor(0)[2] + 1
+  local start = col
+  while start > 1 and line:sub(start - 1, start - 1):match "[%w_']" do
+    start = start - 1
+  end
+  if start > 1 and line:sub(start - 1, start - 1) == "." then
+    return nil
+  end
+  local name = vim.fn.expand "<cword>"
+  if name == "" then
+    return nil
+  end
+  local mli = path .. "i"
+  local mli_buf = vim.fn.bufnr(mli)
+  local lines
+  if mli_buf ~= -1 and api.nvim_buf_is_loaded(mli_buf) then
+    lines = api.nvim_buf_get_lines(mli_buf, 0, -1, false)
+  elseif vim.fn.filereadable(mli) == 1 then
+    lines = vim.fn.readfile(mli)
+  else
+    return nil
+  end
+  local sig, doc = mli_doc_from_lines(lines, name)
+  if not sig then
+    return nil
+  end
+  local out = { "---", "*" .. vim.fn.fnamemodify(mli, ":t") .. "*", "```ocaml" }
+  vim.list_extend(out, sig)
+  out[#out + 1] = "```"
+  if #doc > 0 then
+    out[#out + 1] = ""
+    vim.list_extend(out, doc)
+  end
+  return out
+end
+
 -- ocamllsp's plain hover on a record or variant value shows only the type's
--- name; its extended hover prints the whole definition.
+-- name; its extended hover prints the whole definition. In a .ml buffer, also
+-- append the matching val signature + doc comment from its sibling .mli.
 local function ocaml_hover(client, buf)
   local params = vim.lsp.util.make_position_params(0, client.offset_encoding)
   params.verbosity = 1
+  local mli_extra = sibling_mli_lines(buf)
   client:request("ocamllsp/hoverExtended", params, function(err, result)
-    if err or not (result and result.contents) then
+    local lines
+    if not err and result and result.contents then
+      local contents = result.contents
+      if contents.kind == "plaintext" then
+        contents = { kind = "markdown", value = "```ocaml\n" .. contents.value .. "\n```" }
+      end
+      lines = vim.lsp.util.convert_input_to_markdown_lines(contents)
+    elseif not mli_extra then
       return vim.lsp.buf.hover()
+    else
+      lines = {}
     end
-    local contents = result.contents
-    if contents.kind == "plaintext" then
-      contents = { kind = "markdown", value = "```ocaml\n" .. contents.value .. "\n```" }
+    if mli_extra then
+      if #lines == 0 then
+        -- Drop the leading separator when there is no LSP hover above it.
+        vim.list_extend(lines, vim.list_slice(mli_extra, 2))
+      else
+        vim.list_extend(lines, mli_extra)
+      end
     end
-    local lines = vim.lsp.util.convert_input_to_markdown_lines(contents)
     vim.lsp.util.open_floating_preview(lines, "markdown", { focus_id = "ocaml_hover", max_width = 90 })
   end, buf)
 end

@@ -219,23 +219,109 @@ local function in_project(buf, path)
   return rel
 end
 
----`dune promote` for this buffer's file only: a bare promote accepts every
----pending correction, so accepting your own test's output also rewrote a
----spec test file next to it (2026-11-12).
-function M.promote(buf)
-  local file = in_project(buf, api.nvim_buf_get_name(buf))
-  if file then
-    M.dune(buf, { "promote", file })
+---Replace only the single expect hunk under the cursor from dune's staged
+---correction, returning true if one matched. Instant and undoable with `u`.
+local function promote_hunk(buf, top, rel)
+  local tb
+  for _, p in ipairs {
+    vim.fs.joinpath(top, "_build", ".promotion-staging", rel),
+    vim.fs.joinpath(top, "_build", "default", rel .. ".corrected"),
+  } do
+    local f = io.open(p, "rb")
+    if f then
+      tb = f:read "*a"
+      f:close()
+      break
+    end
   end
+  if not tb then
+    return false
+  end
+  local a = api.nvim_buf_get_lines(buf, 0, -1, false)
+  local ta = table.concat(a, "\n") .. (tb:sub(-1) == "\n" and "\n" or "")
+  local indices = vim.text.diff(ta, tb, { result_type = "indices", algorithm = "histogram" })
+  local row = api.nvim_win_get_cursor(0)[1]
+  local b = vim.split(tb, "\n", { plain = true })
+  if tb:sub(-1) == "\n" then
+    b[#b] = nil
+  end
+  for _, h in ipairs(indices) do
+    local sa, ca, sb, cb = unpack(h)
+    local lo = ca == 0 and sa or sa
+    local hi = ca == 0 and sa + 1 or sa + ca - 1
+    if row >= lo and row <= hi then
+      local repl = {}
+      for i = sb, sb + cb - 1 do
+        repl[#repl + 1] = b[i]
+      end
+      local s = ca == 0 and sa or sa - 1
+      local e = ca == 0 and sa or sa - 1 + ca
+      api.nvim_buf_set_lines(buf, s, e, false, repl)
+      vim.notify "Promoted this expect hunk (:w to save, u to undo)"
+      return true
+    end
+  end
+  return false
 end
 
----`dune test -w` on this buffer's folder only: rerun on every save.
+---Promote the single expect hunk under the cursor when on one; otherwise run
+---`dune promote` for this buffer's file only (never the whole repo).
+function M.promote(buf)
+  local file = in_project(buf, api.nvim_buf_get_name(buf))
+  if not file then
+    return
+  end
+  if promote_hunk(buf, root(buf), file) then
+    return
+  end
+  M.dune(buf, { "promote", file })
+end
+
+local test_of_module
+
+local function has_inline_tests(dir)
+  local ok, lines = pcall(vim.fn.readfile, dir .. "/dune")
+  if not ok then
+    return false
+  end
+  for _, line in ipairs(lines) do
+    if line:match "inline_tests" then
+      return true
+    end
+  end
+  return false
+end
+
+---`dune test -w` on this buffer's test folder: rerun on every save.
 ---From the root, runtest also ran sibling folders, such as the drills'
 ---hidden edge-case tests, and showed their diffs (2026-11-12).
+---From a library file in lib/ whose dune has no inline_tests, watch the
+---module's test folder instead so saves actually compile and test it.
 function M.test(buf)
-  local dir = in_project(buf, vim.fs.dirname(api.nvim_buf_get_name(buf)))
-  if dir then
-    M.dune(buf, { "test", dir, "-w" })
+  local name = api.nvim_buf_get_name(buf)
+  local top = root(buf)
+  local cur_dir = vim.fs.dirname(name)
+  local target_dir
+  if has_inline_tests(cur_dir) then
+    target_dir = cur_dir
+  else
+    local test_file = test_of_module(name, top)
+    if test_file then
+      target_dir = vim.fs.dirname(test_file)
+    elseif has_inline_tests(top .. "/test") then
+      target_dir = top .. "/test"
+    end
+  end
+  if target_dir then
+    local dir = in_project(buf, target_dir)
+    if dir then
+      M.dune(buf, { "test", dir, "-w" })
+    end
+  else
+    local dir = in_project(buf, cur_dir)
+    if dir then
+      M.dune(buf, { "build", dir, "-w" })
+    end
   end
 end
 
@@ -284,7 +370,15 @@ local function module_of_test(path, top)
       table.insert(dirs, up .. rel)
       for entry, kind in vim.fs.dir(up) do
         if kind == "directory" and up .. "/" .. entry ~= test_dir then
-          table.insert(dirs, up .. "/" .. entry .. rel)
+          local sibling = up .. "/" .. entry .. rel
+          table.insert(dirs, sibling)
+          if rel == "" then
+            for sub, sub_kind in vim.fs.dir(sibling) do
+              if sub_kind == "directory" and not sub:match "^%." and sub ~= "_build" then
+                table.insert(dirs, sibling .. "/" .. sub)
+              end
+            end
+          end
         end
       end
       break
@@ -304,7 +398,7 @@ end
 ---module_of_test: in a test or tests folder in or above the module's folder
 ---(lib/foo.ml → test/foo_test.ml, src/server/foo.ml → test/server/foo_test.ml),
 ---else beside it.
-local function test_of_module(path, top)
+test_of_module = function(path, top)
   local dir = vim.fs.dirname(path)
   local base = vim.fn.fnamemodify(path, ":t:r")
   local dirs = {}
@@ -316,6 +410,7 @@ local function test_of_module(path, top)
       else
         table.insert(dirs, up .. "/" .. test .. "/" .. rel)
         table.insert(dirs, up .. "/" .. test .. (rel:match "^[^/]+(/.+)$" or ""))
+        table.insert(dirs, up .. "/" .. test)
       end
     end
   end
@@ -330,14 +425,32 @@ local function test_of_module(path, top)
   end
 end
 
----Jump between foo.ml and foo.mli. From a test file without its own .mli,
----go to the tested module's .mli, or its .ml when it has none ("space o i
----should go from test to mli", 2026-11-22): it used to stop at "No
----foo_test.mli".
+---Cycle foo.ml -> foo.mli -> foo_intf.ml -> foo.ml, skipping any file that
+---does not exist. From a test file without its own .mli, go to the tested
+---module's .mli, or its .ml when it has none ("space o i should go from test
+---to mli", 2026-11-22): it used to stop at "No foo_test.mli".
 function M.switch(buf)
   local name = api.nvim_buf_get_name(buf)
-  local other = name:match "%.mli$" and name:sub(1, -2) or name:match "%.ml$" and name .. "i"
-  if other and not vim.uv.fs_stat(other) then
+  local stem, idx
+  if name:match "_intf%.ml$" then
+    stem, idx = name:sub(1, -9), 3
+  elseif name:match "%.mli$" then
+    stem, idx = name:sub(1, -5), 2
+  elseif name:match "%.ml$" then
+    stem, idx = name:sub(1, -4), 1
+  end
+  local other
+  if stem then
+    local cycle = { stem .. ".ml", stem .. ".mli", stem .. "_intf.ml" }
+    for step = 1, 2 do
+      local candidate = cycle[(idx + step - 1) % 3 + 1]
+      if vim.uv.fs_stat(candidate) then
+        other = candidate
+        break
+      end
+    end
+  end
+  if not other then
     local ml = module_of_test(name, root(buf))
     if ml then
       other = vim.uv.fs_stat(ml .. "i") and ml .. "i" or ml
@@ -346,7 +459,8 @@ function M.switch(buf)
   if other and vim.uv.fs_stat(other) then
     vim.cmd.edit(vim.fn.fnameescape(other))
   else
-    vim.notify("No " .. (other and vim.fn.fnamemodify(other, ":t") or ".ml/.mli pair"))
+    local expected = stem and (idx == 2 and stem .. ".ml" or stem .. ".mli")
+    vim.notify("No " .. (expected and vim.fn.fnamemodify(expected, ":t") or ".ml/.mli pair"))
   end
 end
 
@@ -404,7 +518,7 @@ function M.setup(buf)
   end
   map("<leader>oi", function()
     M.switch(buf)
-  end, "switch .ml/.mli; from a test, its module's .mli")
+  end, "cycle .ml/.mli/_intf.ml; from a test, its module's .mli")
   map("<leader>os", function()
     require("snippets").pick()
   end, "snippets")

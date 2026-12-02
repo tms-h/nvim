@@ -2,7 +2,7 @@
 -- its own, `mod_board` then Space becomes `module Board = struct ... end`;
 -- likewise rec_, test_, expect_, qc_, record_, variant_, type_ and orerror_.
 -- `der` then Space, on a line of its own or ending a `type` line, becomes
--- `[@@deriving sexp, compare, equal]` with the list selected: type to replace
+-- `[@@deriving sexp_of]` with the list selected: type to replace
 -- it, Tab to keep it. Tab / Shift+Tab move through the fields (vim.snippet).
 -- Space o s lists them all (Tab previews, Enter types the trigger below).
 -- Also auto-brackets: accepting a function or method from the completion
@@ -22,7 +22,9 @@ local function title(name)
   return (name:gsub("_", " "))
 end
 
-local DERIVING = "[@@deriving ${1:sexp, compare, equal}]$0"
+local DERIVING = "[@@deriving ${1:sexp_of}]$0"
+local UNIMPLEMENTED = 'failwith "unimplemented"$0'
+local ERROR_S = 'Or_error.error_s [%message "${1:msg}" (${2:x} : ${3:string})]$0'
 
 -- Every snippet, in the order Space o s lists them: the trigger, an example
 -- name, and the body (LSP snippet syntax) for the captured name.
@@ -32,6 +34,20 @@ local OCAML = {
     example = "",
     body = function()
       return DERIVING
+    end,
+  },
+  {
+    trigger = "uni",
+    example = "",
+    body = function()
+      return UNIMPLEMENTED
+    end,
+  },
+  {
+    trigger = "errs",
+    example = "",
+    body = function()
+      return ERROR_S
     end,
   },
   {
@@ -79,21 +95,21 @@ local OCAML = {
     trigger = "record_",
     example = "order",
     body = function(n)
-      return "type " .. n .. " =\n\t{ ${1:field} : ${2:type}\n\t}\n[@@deriving ${3:sexp, compare, equal}]$0"
+      return "type " .. n .. " =\n\t{ ${1:field} : ${2:type}\n\t}\n[@@deriving ${3:sexp_of}]$0"
     end,
   },
   {
     trigger = "variant_",
     example = "side",
     body = function(n)
-      return "type " .. n .. " =\n\t| ${1:A}\n\t| ${2:B}\n[@@deriving ${3:sexp, compare, equal}]$0"
+      return "type " .. n .. " =\n\t| ${1:A}\n\t| ${2:B}\n[@@deriving ${3:sexp_of}]$0"
     end,
   },
   {
     trigger = "type_",
     example = "price",
     body = function(n)
-      return "type " .. n .. " = ${1:int} [@@deriving ${2:sexp, compare, equal}]$0"
+      return "type " .. n .. " = ${1:int} [@@deriving ${2:sexp_of}]$0"
     end,
   },
   {
@@ -123,6 +139,17 @@ local function deriving_start(before)
   return (own_line or ends_type) and #head or nil
 end
 
+---`uni ` / `errs ` alone on a line, or right after `=` / `->` (e.g. `let f _ = uni `).
+local function rhs_start(before, word)
+  local head = before:match("^(.-)" .. word .. " $")
+  if not head then
+    return nil
+  end
+  local own_line = head:match "^%s*$"
+  local after_rhs = head:match "[=%>]%s+$"
+  return (own_line or after_rhs) and #head or nil
+end
+
 ---Expand a trigger that ends right before the cursor, if there is one.
 ---Returns nothing: an autocmd whose callback returns true is deleted, which
 ---left a buffer with no snippets after its first one.
@@ -134,6 +161,12 @@ function M.try_expand()
     return
   end
   local start, body = deriving_start(before), DERIVING
+  if not start then
+    start, body = rhs_start(before, "uni"), UNIMPLEMENTED
+  end
+  if not start then
+    start, body = rhs_start(before, "errs"), ERROR_S
+  end
   if not start then
     local indent, prefix, name = before:match "^(%s*)(%a+_)(%a[%w_]*) $"
     if not (prefix and BY_PREFIX[prefix]) then
@@ -158,10 +191,11 @@ function M.pick()
   local items = {}
   for _, s in ipairs(OCAML) do
     local lines = plain(s.body(s.example))
-    local shown = s.trigger == "der" and "der" or s.trigger .. s.example
+    local standalone = s.example == ""
+    local shown = standalone and s.trigger or s.trigger .. s.example
     table.insert(items, {
       text = string.format("%-20s %s%s", shown, lines[1], #lines > 1 and " …" or ""),
-      trigger = s.trigger == "der" and "der " or s.trigger,
+      trigger = standalone and s.trigger .. " " or s.trigger,
       lines = lines,
     })
   end

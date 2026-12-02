@@ -2815,10 +2815,10 @@ check("OCaml der expands to [@@deriving ...]; typing replaces the list", functio
   vim.cmd "bwipeout!"
   vim.fn.delete(file)
   got = vim.tbl_map(vim.trim, got)
-  expect(got[1] == "type t = int [@@deriving sexp, compare, equal]", "same line: " .. vim.inspect(got))
+  expect(got[1] == "type t = int [@@deriving sexp_of]", "same line: " .. vim.inspect(got))
   expect(got[3] == "[@@deriving sexp]", "own line, typed over: " .. vim.inspect(got))
   expect(got[4] == "let der = 1", "der in code expanded: " .. vim.inspect(got))
-  expect(got[5] == "type price = int [@@deriving sexp, compare, equal]", "type_price: " .. vim.inspect(got))
+  expect(got[5] == "type price = int [@@deriving sexp_of]", "type_price: " .. vim.inspect(got))
   expect(got[6] == "| Some der -> ()", "der in a match arm expanded: " .. vim.inspect(got))
   expect(got[7] == "and y = f der", "der after and expanded: " .. vim.inspect(got))
 end)

@@ -21,8 +21,16 @@ function M.is_tree(win)
   return vim.bo[api.nvim_win_get_buf(win)].filetype == "NvimTree"
 end
 
+local function is_fe_page(buf)
+  return api.nvim_buf_get_name(buf):match "^fe://" ~= nil
+end
+
 function M.is_editor(win)
-  return api.nvim_win_is_valid(win) and not M.is_float(win) and vim.bo[api.nvim_win_get_buf(win)].buftype == ""
+  if not api.nvim_win_is_valid(win) or M.is_float(win) then
+    return false
+  end
+  local buf = api.nvim_win_get_buf(win)
+  return vim.bo[buf].buftype == "" or is_fe_page(buf)
 end
 
 -- A pane other than the tree: one that can be swapped, zoomed, flipped or
@@ -349,7 +357,7 @@ function M.zoom_split(quiet)
       api.nvim_set_current_win(origin)
       local same = api.nvim_get_current_buf() == buf
       -- A page wiped when hidden is gone once its tab closes.
-      if not same and M.is_editor(origin) and api.nvim_buf_is_valid(buf) and vim.bo[buf].buftype == "" then
+      if not same and M.is_editor(origin) and api.nvim_buf_is_valid(buf) and (vim.bo[buf].buftype == "" or is_fe_page(buf)) then
         api.nvim_win_set_buf(origin, buf)
         same = true
       end
@@ -754,7 +762,7 @@ function M.close()
     end
     return
   end
-  if buftype ~= "" then
+  if buftype ~= "" and not is_fe_page(buf) then
     return close_pane(win)
   end
   if vim.bo[buf].modified then
@@ -772,7 +780,9 @@ function M.close()
       return
     end
   end
-  M.remember_closed(buf, api.nvim_win_get_cursor(win))
+  if not is_fe_page(buf) then
+    M.remember_closed(buf, api.nvim_win_get_cursor(win))
+  end
   -- A split beside another editor closes with its tab; the last editor
   -- pane stays and shows the next tab.
   local editors = vim.tbl_filter(M.is_editor, panes())
